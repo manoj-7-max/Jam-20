@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">JAM 20 – Eye Break Reminder</string>
+    <style name="Theme.Jam20" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:colorAccent">#FFAA72</item>
+    </style>
+</resources>
