@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.net.toUri
 import kotlinx.coroutines.delay
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
     private val settings by lazy { SettingsStore(this) }
     private val dao by lazy { TrackerDatabase.get(this).tracker() }
     private val usage by lazy { UsageReader(this) }
+    private val downloads by lazy { ViewModelProvider(this)[ReportDownloads::class.java] }
     private var refresh by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -196,7 +198,7 @@ class MainActivity : ComponentActivity() {
                     padding, today, zone, now, live, current, permissions, refresh, false,
                     onStart = { enable() }, onStop = { change { it.copy(enabled = false) } },
                 )
-                Page.Analytics -> AnalyticsPage(padding, today, zone, now, live)
+                Page.Analytics -> AnalyticsDashboard(padding, today, zone, now, live, downloads)
                 Page.History -> DailyPage(padding, today, zone, now, live, current, permissions, refresh, true)
                 Page.Settings -> SettingsPage(padding, current, live != null, permissions, { enable() }, ::change)
             }
@@ -342,80 +344,6 @@ class MainActivity : ComponentActivity() {
             picker = false
         })
     }
-
-    @Composable
-    private fun AnalyticsPage(padding: PaddingValues, today: LocalDate, zone: ZoneId, now: Long, live: TrackerView?) {
-        var monthly by rememberSaveable { mutableStateOf(false) }
-        var offset by rememberSaveable { mutableIntStateOf(0) }
-        val weekday = java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek
-        val weekStart = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(weekday))
-        val first = if (monthly) today.withDayOfMonth(1).plusMonths(offset.toLong()) else weekStart.plusWeeks(offset.toLong())
-        val end = if (monthly) first.plusMonths(1) else first.plusWeeks(1)
-        val span = DayRange(first.range(zone).start, end.range(zone).start)
-        val sessions by remember(span) { dao.sessions(span.start, span.end) }.collectAsStateWithLifecycle(emptyList())
-        val breaks by remember(span) { dao.breaks(span.start, span.end) }.collectAsStateWithLifecycle(emptyList())
-        val dates = remember(first, end) { generateSequence(first) { it.plusDays(1).takeIf { next -> next < end } }.toList() }
-        val days = dates.map { day -> summarize(day.range(zone), sessions, emptyList(), now, live).screen }
-        val elapsedDays = dates.count { it <= today }.coerceAtLeast(1)
-        val attended = breaks.count { it.status == "ATTENDED" }
-        val skipped = breaks.count { it.status == "SKIPPED" }
-        val decided = attended + skipped
-
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            item { Text("Analytics", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold) }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(!monthly, {
-                        monthly = false
-                        offset = 0
-                    }, label = { Text("Weekly") })
-                    FilterChip(monthly, {
-                        monthly = true
-                        offset = 0
-                    }, label = { Text("Monthly") })
-                }
-            }
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { offset-- }) { Text("‹ Previous") }
-                    Text(
-                        if (monthly) first.format(DateTimeFormatter.ofPattern("MMMM yyyy")) else
-                            "${first.format(DateTimeFormatter.ofPattern("MMM d"))} – ${end.minusDays(1).format(DateTimeFormatter.ofPattern("MMM d"))}",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    TextButton(onClick = { offset++ }, enabled = offset < 0) { Text("Next ›") }
-                }
-            }
-            item { MetricPair("Screen time", duration(days.sum()), "Breaks attended", attended.toString()) }
-            item {
-                if (monthly) MetricPair("Breaks skipped", skipped.toString(), "Average daily", duration(days.sum() / elapsedDays))
-                else JamCard { Text("Breaks skipped", color = Muted); SectionTitle(skipped.toString()) }
-            }
-            if (monthly) item {
-                JamCard {
-                    Text("Break attendance", color = Muted)
-                    SectionTitle(if (decided == 0) "—" else "${100 * attended / decided}%")
-                    Text("Attended out of completed and skipped breaks", color = Muted)
-                }
-            }
-            item {
-                JamCard {
-                    SectionTitle("Daily screen time")
-                    val peak = (days.maxOrNull() ?: 0).coerceAtLeast(1)
-                    dates.zip(days).forEach { (date, total) ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(date.format(DateTimeFormatter.ofPattern(if (monthly) "d MMM" else "EEE")), Modifier.width(48.dp), color = Muted)
-                            LinearProgressIndicator(
-                                progress = { total.toFloat() / peak }, modifier = Modifier.weight(1f).height(7.dp),
-                                color = Accent, trackColor = Outline,
-                            )
-                            Text(duration(total), Modifier.width(78.dp), maxLines = 1, color = Muted)
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 internal enum class Page { Home, Analytics, History, Settings }
@@ -479,7 +407,7 @@ private fun timeTitle(at: Long, zone: ZoneId): String =
     Instant.ofEpochMilli(at).atZone(zone).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
 
 @Composable
-private fun MetricPair(a: String, first: String, b: String, second: String) {
+internal fun MetricPair(a: String, first: String, b: String, second: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         JamCard(Modifier.weight(1f)) {
             Text(a, color = Muted, style = MaterialTheme.typography.labelMedium)
@@ -494,7 +422,7 @@ private fun MetricPair(a: String, first: String, b: String, second: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HistoryPicker(selected: LocalDate, today: LocalDate, onDismiss: () -> Unit, onSelect: (LocalDate) -> Unit) {
+internal fun HistoryPicker(selected: LocalDate, today: LocalDate, onDismiss: () -> Unit, onSelect: (LocalDate) -> Unit) {
     val state = rememberDatePickerState(
         initialSelectedDateMillis = selected.range(ZoneOffset.UTC).start,
         yearRange = minOf(1900, today.year)..today.year,

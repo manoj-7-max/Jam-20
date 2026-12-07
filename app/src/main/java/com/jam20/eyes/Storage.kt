@@ -114,6 +114,13 @@ data class AppDay(
 @Entity(primaryKeys = ["day", "zone"])
 data class UnlockDay(val day: String, val zone: String, val count: Int)
 
+private const val SESSIONS_IN_RANGE =
+    "SELECT * FROM ScreenSession WHERE started < :end AND (ended >= :start OR closed = 0) ORDER BY started"
+private const val BREAKS_IN_RANGE =
+    "SELECT * FROM BreakRecord WHERE triggered >= :start AND triggered < :end ORDER BY triggered DESC"
+private const val REMINDERS_IN_RANGE =
+    "SELECT * FROM TimelineEvent WHERE at >= :start AND at < :end AND kind = 'Warning Notification' ORDER BY at DESC"
+
 @Dao
 interface TrackerDao {
     @Query("SELECT * FROM Cycle WHERE `key` = 0") suspend fun cycle(): Cycle?
@@ -121,16 +128,24 @@ interface TrackerDao {
     @Upsert suspend fun saveSession(session: ScreenSession)
     @Query("UPDATE ScreenSession SET ended = MAX(started, :at), closed = :closed WHERE id = :id")
     suspend fun updateSession(id: String, at: Long, closed: Boolean)
-    @Query("SELECT * FROM ScreenSession WHERE started < :end AND (ended >= :start OR closed = 0) ORDER BY started")
+    @Query(SESSIONS_IN_RANGE)
     fun sessions(start: Long, end: Long): Flow<List<ScreenSession>>
+    @Query(SESSIONS_IN_RANGE)
+    suspend fun reportSessions(start: Long, end: Long): List<ScreenSession>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addBreak(record: BreakRecord)
     @Query("UPDATE BreakRecord SET finished = :at, status = :status, duration = :duration WHERE id = :id AND status = 'PENDING'")
     suspend fun finishBreak(id: String, at: Long, status: String, duration: Long)
-    @Query("SELECT * FROM BreakRecord WHERE triggered >= :start AND triggered < :end ORDER BY triggered DESC")
+    @Query(BREAKS_IN_RANGE)
     fun breaks(start: Long, end: Long): Flow<List<BreakRecord>>
+    @Query(BREAKS_IN_RANGE)
+    suspend fun reportBreaks(start: Long, end: Long): List<BreakRecord>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addEvent(event: TimelineEvent)
     @Query("SELECT * FROM TimelineEvent WHERE at >= :start AND at < :end ORDER BY at DESC, kind")
     fun events(start: Long, end: Long): Flow<List<TimelineEvent>>
+    @Query(REMINDERS_IN_RANGE)
+    fun reminders(start: Long, end: Long): Flow<List<TimelineEvent>>
+    @Query(REMINDERS_IN_RANGE)
+    suspend fun reportReminders(start: Long, end: Long): List<TimelineEvent>
     @Query("SELECT * FROM AppDay WHERE day = :day AND zone = :zone ORDER BY duration DESC")
     suspend fun appDays(day: String, zone: String): List<AppDay>
     @Query("DELETE FROM AppDay WHERE day = :day AND zone = :zone")

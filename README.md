@@ -42,3 +42,11 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Keep th
 7. Install an updated build signed with the same key and check that earlier history is still available.
 
 For a quicker device smoke test, set the work interval to 2 minutes, the warning to 1 minute, and the break to 5 seconds. Restore the defaults when finished.
+
+## Download analytics reports
+
+Open **Analytics** and select Today, Last 7 Days, Last 30 Days, or Custom Date Range. Calendar week and month views also support earlier periods. Tap **Download Report** and choose PDF or Excel-compatible CSV.
+
+On Android 10 and newer, the report goes directly to Downloads. On Android 9, choose Downloads in the system file picker and tap **Save**. Use **Share** after saving or **Share last report** in Analytics to send a copy using Android's share sheet.
+
+Reports use the screen sessions, break outcomes, and warning notifications already recorded by JAM 20. Completed and skipped breaks are attributed to their trigger date. Pending breaks are excluded from the completion percentage. The CSV contains summary, daily, warning, and break rows with offset-aware event timestamps. The PDF includes a daily summary, charts, and reminder and break history. Exports stay on the device until you choose to share them.
